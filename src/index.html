@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>CI Timeline</title>
+    <style>
+        .bar {
+            fill: rgb(156, 195, 228);
+        }
+        .bar.critical {
+            fill: rgb(199, 98, 98);
+        }
+        .bar text {
+            fill: rgb(0, 0, 0);
+            font: 12px sans-serif;
+            text-anchor: middle;
+        }
+        .dependency {
+            fill: none;
+            stroke: rgb(71, 71, 71);
+            stroke-width: 2px;
+        }
+    </style>
+</head>
+
+<body>
+    <svg width="1000" height="1000"></svg>
+    <script type="module">
+        import * as d3 from "https://cdn.jsdelivr.net/npm/d3@7/+esm";
+
+        const exampleJobs = [
+            { id: "zero", name: "Foo 0", start: 0, finish: 5, dependencies: [], critical: true },
+            { id: "one", name: "Foo 1", start: 5, finish: 9, dependencies: ["zero"], critical: true },
+            { id: "two", name: "Foo 2", start: 5, finish: 7, dependencies: ["zero"], critical: false },
+            { id: "three", name: "Foo 3", start: 9, finish: 20, dependencies: ["one", "two"], critical: true },
+        ];
+
+        const jobs = /*REPLACE*/exampleJobs/*REPLACE*/;
+
+        const margin = { top: 20, right: 20, bottom: 30, left: 40 };
+        const width = 2000 - margin.left - margin.right;
+        const height = jobs.length * 25 - margin.top - margin.bottom;
+
+        const svg = d3.select("svg")
+            .attr("width", width + margin.left + margin.right)
+            .attr("height", height + margin.top + margin.bottom)
+            .append("g")
+            .attr("transform", `translate(${margin.left}, ${margin.top})`);
+
+        const formatTime = s => {
+            const hours = Math.floor(s / 3600);
+            const minutes = Math.floor((s % 3600) / 60);
+            const seconds = s % 60;
+            return (hours > 0 ? hours + "h " : "") + (minutes > 0 || (seconds > 0 && hours > 0) ? minutes + "m " : "") + (seconds > 0 ? seconds + "s" : "");
+        };
+
+        const generateTickValues = maxSeconds => {
+            const tickValues = [];
+            for (let i = 0; i <= maxSeconds; i += 15 * 60) {
+                tickValues.push(i);
+            }
+            return tickValues;
+        };
+
+        const maxTime = d3.max(jobs, d => d.finish);
+
+        const x = d3.scaleLinear()
+            .domain([0, maxTime])
+            .range([0, width]);
+
+        const y = d3.scaleBand()
+            .domain(jobs.keys())
+            .range([0, height])
+            .padding(0.1);
+
+        const xAxis = d3.axisBottom(x)
+            .tickValues(generateTickValues(maxTime))
+            .tickFormat(formatTime);
+
+        svg.append("g")
+            .attr("class", "x axis")
+            .attr("transform", `translate(0, ${height})`)
+            .call(xAxis);
+
+        svg.append("g")
+            .attr("class", "y axis")
+            .call(d3.axisLeft(y));
+
+        const bars = svg.selectAll(".bar")
+            .data(jobs)
+            .enter().append("g")
+            .attr("class", d => d.critical ? "bar critical" : "bar")
+            .attr("transform", (d, i) => `translate(${x(d.start)}, ${y(i)})`);
+
+        bars.append("rect")
+            .attr("width", d => x(d.finish) - x(d.start))
+            .attr("height", y.bandwidth());
+
+        bars.append("text")
+            .attr("x", d => (x(d.finish) - x(d.start)) / 2)
+            .attr("y", y.bandwidth() / 2)
+            .attr("dy", ".35em")
+            .text(d => d.name);
+
+        const lineGenerator = d3.line()
+            .curve(d3.curveBasis)
+            .x(d => d.x)
+            .y(d => d.y);
+
+        for (const [i, job] of jobs.entries()) {
+            for (const dep of job.dependencies) {
+                const depI = jobs.findIndex(job => job.id === dep);
+                if (depI === -1) {
+                    console.warn(`Job dependency "${dep}" of "${job.name}" not found.`);
+                    continue;
+                }
+
+                const startX = x(jobs[depI].finish);
+                const endX = x(job.start);
+
+                const startY = y(depI) + y.bandwidth() / 2;
+                const endY = y(i) + y.bandwidth() / 2;
+
+                const lineData = [
+                    { x: startX, y: startY },
+                    { x: startX + 30, y: startY },
+                    { x: endX - 30, y: endY },
+                    { x: endX, y: endY }
+                ];
+
+                svg.append("path")
+                    .attr("class", "dependency")
+                    .attr("d", lineGenerator(lineData));
+            }
+        }
+    </script>
+</body>
+
+</html>
